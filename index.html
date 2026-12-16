@@ -1,0 +1,782 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+<script>
+window.OneSignalDeferred = window.OneSignalDeferred || [];
+OneSignalDeferred.push(async function(OneSignal) {
+    await OneSignal.init({
+        appId: "f845ee1c-5b3e-4e41-8b66-2a819570bc1f",
+    });
+});
+</script>
+
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+
+<title>🍕💥PIZZA ZAPPERS💥🍕</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    overflow: hidden;
+    background: black;
+    color: white;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    font-family: Arial, sans-serif;
+}
+
+#gameTitle {
+    position: absolute;
+    top: 5px;
+    z-index: 5;
+    width: 100%;
+    text-align: center;
+    color: #39ff14;
+    font-size: clamp(19px, 5vw, 32px);
+    font-weight: 900;
+    text-shadow: 0 0 12px #ff3300, 0 0 18px #39ff14;
+}
+
+canvas {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 94%;
+    max-width: 600px;
+    height: auto;
+    max-height: 75%;
+    border: 5px solid #00FFFF;
+    box-shadow: 0 0 20px #00FFFF, 0 0 40px #00FFFF;
+}
+
+.controls {
+    position: absolute;
+    bottom: 12px;
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    z-index: 5;
+}
+
+button {
+    background: #00FFFF;
+    color: black;
+    border: none;
+    padding: 12px 22px;
+    font-size: 18px;
+    font-weight: bold;
+    border-radius: 7px;
+    box-shadow: 0 0 12px #00FFFF;
+    touch-action: manipulation;
+}
+
+button:active {
+    background: #39ff14;
+}
+
+#winLink {
+    display: none;
+    position: absolute;
+    z-index: 10;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 90%;
+    text-align: center;
+    font-size: 21px;
+    font-weight: bold;
+    background: rgba(0,0,0,0.88);
+    padding: 20px;
+    border: 3px solid #39ff14;
+    box-shadow: 0 0 25px #39ff14;
+}
+
+#winLink a {
+    color: #00FFFF;
+}
+</style>
+</head>
+
+<body>
+
+<div id="gameTitle">🍕💥PIZZA ZAPPERS💥🍕</div>
+
+<canvas id="gameCanvas" width="600" height="400"></canvas>
+
+<div class="controls">
+    <button id="leftBtn">⬅ LEFT</button>
+    <button id="shootBtn">💥 SHOOT</button>
+    <button id="rightBtn">RIGHT ➡</button>
+</div>
+
+<div id="winLink">
+    🎉 YOU WIN 100 X FREE AIRDROP! 🎉
+    <br><br>
+    <a href="https://fclmail.github.io/CHECKOUT1">
+        🍕 CLICK TO COLLECT NOW 👆
+    </a>
+    <br><br>
+    <button onclick="resetGame()">PLAY AGAIN</button>
+</div>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+const W = canvas.width;
+const H = canvas.height;
+
+let playerX = W / 2 - 25;
+const playerWidth = 50;
+const playerHeight = 40;
+
+let lasers = [];
+let targets = [];
+let particles = [];
+let debris = [];
+
+let score = 0;
+let level = 1;
+let gameOver = false;
+let victory = false;
+let frame = 0;
+let boss = null;
+let shake = 0;
+
+const targetWidth = 65;
+const targetHeight = 65;
+
+// MOBILE CONTROLS
+
+document.getElementById("leftBtn").onclick = () => {
+    if (!gameOver) playerX = Math.max(0, playerX - 25);
+};
+
+document.getElementById("rightBtn").onclick = () => {
+    if (!gameOver) playerX = Math.min(W - playerWidth, playerX + 25);
+};
+
+document.getElementById("shootBtn").onclick = () => {
+    if (gameOver) {
+        resetGame();
+    } else {
+        shootLaser();
+    }
+};
+
+// KEYBOARD CONTROLS
+
+document.addEventListener("keydown", event => {
+    if (event.key === "ArrowLeft" && !gameOver) {
+        playerX = Math.max(0, playerX - 20);
+    }
+
+    if (event.key === "ArrowRight" && !gameOver) {
+        playerX = Math.min(W - playerWidth, playerX + 20);
+    }
+
+    if (event.key === " ") {
+        event.preventDefault();
+
+        if (gameOver) resetGame();
+        else shootLaser();
+    }
+});
+
+// SHOOTING
+
+function shootLaser() {
+    if (gameOver) return;
+
+    lasers.push({
+        x: playerX + playerWidth / 2,
+        y: H - playerHeight,
+        speed: 8
+    });
+}
+
+// LEVEL ONE TARGETS
+
+function createTarget() {
+    targets.push({
+        x: Math.random() * (W - targetWidth),
+        y: -60,
+        speed: 1.7 + Math.random() * 1.2
+    });
+}
+
+// LEVEL TWO BOSS
+
+function createBoss() {
+    boss = {
+        x: W / 2,
+        y: 115,
+        radius: 105,
+        hp: 18,
+        maxHp: 18,
+        speed: 2.5,
+        direction: 1,
+        removedPieces: 0,
+        flash: 0
+    };
+
+    lasers = [];
+    targets = [];
+}
+
+// EXPLOSION EFFECT
+
+function explosion(x, y, amount = 25) {
+    for (let i = 0; i < amount; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 1 + Math.random() * 6;
+
+        particles.push({
+            x,
+            y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            life: 25 + Math.random() * 25,
+            size: 3 + Math.random() * 7,
+            color: ["#ff3300", "#ffcc00", "#ffff00",
+                    "#ff6600", "#ffffff"][Math.floor(Math.random() * 5)]
+        });
+    }
+}
+
+// FLYING PIZZA PIECES
+
+function releasePizzaPiece(index) {
+    const angle = index * Math.PI / 3 - Math.PI / 2;
+
+    debris.push({
+        x: boss.x + Math.cos(angle) * 75,
+        y: boss.y + Math.sin(angle) * 75,
+        vx: Math.cos(angle) * (2 + Math.random() * 3),
+        vy: -2 + Math.random() * 5,
+        rotation: 0,
+        spin: (Math.random() - 0.5) * 0.2,
+        size: 42,
+        life: 100
+    });
+
+    explosion(
+        boss.x + Math.cos(angle) * 85,
+        boss.y + Math.sin(angle) * 85,
+        18
+    );
+}
+
+// DRAW PLAYER
+
+function drawPlayer() {
+    ctx.font = "38px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText("🚀", playerX + playerWidth / 2, H - 5);
+}
+
+// DRAW LASERS
+
+function drawLasers() {
+    lasers.forEach(laser => {
+        ctx.font = "28px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("💥", laser.x, laser.y);
+    });
+}
+
+// DRAW LEVEL ONE TARGETS
+
+function drawTargets() {
+    targets.forEach(target => {
+        ctx.font = "57px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("🍕", target.x + 30, target.y + 50);
+    });
+}
+
+// DRAW BOSS PIZZA SPACESHIP
+
+function drawBoss() {
+    if (!boss) return;
+
+    ctx.save();
+
+    // Glow effect
+
+    ctx.shadowBlur = 25;
+    ctx.shadowColor = "#ff6600";
+
+    // Outer golden crust
+
+    ctx.beginPath();
+    ctx.arc(boss.x, boss.y, boss.radius, 0, Math.PI * 2);
+    ctx.fillStyle = boss.flash > 0 ? "#ffffff" : "#b85c12";
+    ctx.fill();
+
+    // Inner cheese
+
+    ctx.beginPath();
+    ctx.arc(boss.x, boss.y, boss.radius - 10, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffcc33";
+    ctx.fill();
+
+    // Cheese details
+
+    ctx.shadowBlur = 0;
+
+    ctx.fillStyle = "#ff9900";
+    for (let i = 0; i < 14; i++) {
+        const a = i * Math.PI / 7;
+        ctx.beginPath();
+        ctx.arc(
+            boss.x + Math.cos(a) * 75,
+            boss.y + Math.sin(a) * 75,
+            5,
+            0,
+            Math.PI * 2
+        );
+        ctx.fill();
+    }
+
+    // Pepperoni toppings
+
+    for (let i = 0; i < 10; i++) {
+        const a = i * Math.PI * 2 / 10;
+        const px = boss.x + Math.cos(a) * 53;
+        const py = boss.y + Math.sin(a) * 53;
+
+        ctx.beginPath();
+        ctx.arc(px, py, 13, 0, Math.PI * 2);
+        ctx.fillStyle = "#b51612";
+        ctx.fill();
+
+        ctx.strokeStyle = "#6b0808";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+    }
+
+    // Center pepperoni
+
+    ctx.beginPath();
+    ctx.arc(boss.x, boss.y, 15, 0, Math.PI * 2);
+    ctx.fillStyle = "#b51612";
+    ctx.fill();
+
+    // Slice separation lines
+
+    ctx.strokeStyle = "#8b4513";
+    ctx.lineWidth = 3;
+
+    for (let i = 0; i < 6; i++) {
+        const angle = i * Math.PI / 3 - Math.PI / 2;
+
+        ctx.beginPath();
+        ctx.moveTo(boss.x, boss.y);
+        ctx.lineTo(
+            boss.x + Math.cos(angle) * boss.radius,
+            boss.y + Math.sin(angle) * boss.radius
+        );
+        ctx.stroke();
+    }
+
+    // Missing pizza slices
+
+    for (let i = 0; i < boss.removedPieces; i++) {
+        const angle = i * Math.PI / 3 - Math.PI / 2;
+        const half = Math.PI / 6;
+
+        ctx.beginPath();
+        ctx.moveTo(boss.x, boss.y);
+        ctx.arc(
+            boss.x,
+            boss.y,
+            boss.radius + 3,
+            angle - half,
+            angle + half
+        );
+        ctx.closePath();
+        ctx.fillStyle = "#000000";
+        ctx.fill();
+    }
+
+    ctx.restore();
+
+    if (boss.flash > 0) boss.flash--;
+
+}
+
+// UPDATE BOSS
+
+function updateBoss() {
+    if (!boss) return;
+
+    boss.x += boss.speed * boss.direction;
+
+    if (boss.x > W - boss.radius - 10 ||
+        boss.x < boss.radius + 10) {
+        boss.direction *= -1;
+    }
+
+    if (boss.hp <= 0) {
+        explosion(boss.x, boss.y, 100);
+
+        // Large final explosion
+
+        for (let i = 0; i < 5; i++) {
+            explosion(
+                boss.x + (Math.random() - 0.5) * 100,
+                boss.y + (Math.random() - 0.5) * 100,
+                35
+            );
+        }
+
+        boss = null;
+        victory = true;
+        gameOver = true;
+
+        document.getElementById("winLink").style.display = "block";
+    }
+}
+
+// BOSS HEALTH BAR
+
+function drawBossHealth() {
+    if (!boss) return;
+
+    const barWidth = 300;
+    const percentage = boss.hp / boss.maxHp;
+
+    ctx.fillStyle = "#555";
+    ctx.fillRect(150, 355, barWidth, 18);
+
+    ctx.fillStyle = percentage > 0.5 ? "#39ff14" : "#ff3300";
+    ctx.fillRect(150, 355, barWidth * percentage, 18);
+
+    ctx.strokeStyle = "white";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(150, 355, barWidth, 18);
+
+    ctx.font = "bold 17px Arial";
+    ctx.fillStyle = "white";
+    ctx.textAlign = "center";
+    ctx.fillText("🍕 BOSS HEALTH: " + boss.hp, W / 2, 345);
+}
+
+// SCOREBOARD
+
+function drawScore() {
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#39ff14";
+    ctx.font = "bold 23px Arial";
+
+    ctx.fillText("SCORE: " + score, 12, 30);
+
+    ctx.fillStyle = "#00FFFF";
+    ctx.font = "bold 22px Arial";
+    ctx.fillText("LEVEL " + level, 12, 60);
+
+    if (level === 1) {
+        ctx.fillStyle = "white";
+        ctx.font = "bold 17px Arial";
+        ctx.fillText("5 POINTS TO UNLOCK BOSS!", 12, 87);
+    }
+}
+
+// UPDATE LASERS
+
+function updateLasers() {
+    for (let i = lasers.length - 1; i >= 0; i--) {
+        lasers[i].y -= lasers[i].speed;
+
+        if (lasers[i].y < -30) {
+            lasers.splice(i, 1);
+        }
+    }
+}
+
+// UPDATE TARGETS
+
+function updateTargets() {
+    if (Math.random() < 0.025) createTarget();
+
+    for (let i = targets.length - 1; i >= 0; i--) {
+        targets[i].y += targets[i].speed;
+
+        if (targets[i].y > H + 70) {
+            targets.splice(i, 1);
+        }
+    }
+}
+
+// COLLISIONS
+
+function checkCollisions() {
+
+    // Level one
+
+    if (level === 1) {
+        for (let i = lasers.length - 1; i >= 0; i--) {
+            let hit = false;
+
+            for (let j = targets.length - 1; j >= 0; j--) {
+                const dx = lasers[i].x - (targets[j].x + 30);
+                const dy = lasers[i].y - (targets[j].y + 30);
+
+                if (Math.hypot(dx, dy) < 38) {
+                    explosion(targets[j].x + 30, targets[j].y + 30, 12);
+
+                    targets.splice(j, 1);
+                    lasers.splice(i, 1);
+
+                    score++;
+                    hit = true;
+                    break;
+                }
+            }
+
+            if (hit) continue;
+        }
+
+        if (score >= 5) {
+            level = 2;
+            createBoss();
+            explosion(W / 2, 115, 55);
+        }
+    }
+
+    // Level two boss
+
+    else if (level === 2 && boss) {
+        for (let i = lasers.length - 1; i >= 0; i--) {
+            const dx = lasers[i].x - boss.x;
+            const dy = lasers[i].y - boss.y;
+
+            if (Math.hypot(dx, dy) < boss.radius) {
+
+                lasers.splice(i, 1);
+
+                boss.hp--;
+                boss.flash = 5;
+
+                score++;
+
+                explosion(
+                    boss.x + (Math.random() - 0.5) * 140,
+                    boss.y + (Math.random() - 0.5) * 130,
+                    12
+                );
+
+                // One pizza slice falls off
+                // Every three successful hits
+
+                if (boss.hp % 3 === 0) {
+                    const pieceIndex = boss.removedPieces;
+                    releasePizzaPiece(pieceIndex);
+                    boss.removedPieces++;
+                    shake = 8;
+                }
+            }
+        }
+    }
+}
+
+// UPDATE PARTICLES
+
+function updateParticles() {
+    for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vx *= 0.97;
+        p.vy *= 0.97;
+        p.life--;
+
+        ctx.globalAlpha = Math.max(0, p.life / 40);
+        ctx.fillStyle = p.color;
+
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = 1;
+
+        if (p.life <= 0) particles.splice(i, 1);
+    }
+}
+
+// UPDATE FLYING PIZZA PIECES
+
+function updateDebris() {
+    for (let i = debris.length - 1; i >= 0; i--) {
+        const d = debris[i];
+
+        d.x += d.vx;
+        d.y += d.vy;
+        d.vy += 0.08;
+        d.rotation += d.spin;
+        d.life--;
+
+        ctx.save();
+        ctx.translate(d.x, d.y);
+        ctx.rotate(d.rotation);
+
+        ctx.font = d.size + "px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("🍕", 0, 0);
+
+        ctx.restore();
+
+        if (d.life <= 0 || d.y > H + 100) {
+            debris.splice(i, 1);
+        }
+    }
+}
+
+// LEVEL TWO INTRO
+
+function drawLevelIntro() {
+    if (level === 2 && frame < 120) {
+        ctx.fillStyle = "rgba(0,0,0,0.75)";
+        ctx.fillRect(0, 145, W, 100);
+
+        ctx.textAlign = "center";
+        ctx.font = "bold 34px Arial";
+        ctx.fillStyle = "#ffcc00";
+        ctx.fillText("🍕 BOSS LEVEL! 🍕", W / 2, 185);
+
+        ctx.font = "bold 19px Arial";
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText("DESTROY THE GIANT PIZZA SHIP!", W / 2, 220);
+    }
+}
+
+// RESET GAME
+
+function resetGame() {
+    score = 0;
+    level = 1;
+    gameOver = false;
+    victory = false;
+
+    playerX = W / 2 - 25;
+
+    lasers = [];
+    targets = [];
+    particles = [];
+    debris = [];
+
+    boss = null;
+    shake = 0;
+    frame = 0;
+
+    document.getElementById("winLink").style.display = "none";
+}
+
+// MAIN GAME LOOP
+
+function gameLoop() {
+    frame++;
+
+    ctx.save();
+
+    if (shake > 0) {
+        ctx.translate(
+            (Math.random() - 0.5) * shake,
+            (Math.random() - 0.5) * shake
+        );
+
+        shake *= 0.85;
+        if (shake < 0.5) shake = 0;
+    }
+
+    ctx.fillStyle = "black";
+    ctx.fillRect(-20, -20, W + 40, H + 40);
+
+    // Background stars
+
+    for (let i = 0; i < 35; i++) {
+        const x = (i * 97) % W;
+        const y = (i * 71 + frame * 0.6) % H;
+
+        ctx.fillStyle = "#ffffff";
+        ctx.globalAlpha = 0.35 + (i % 3) * 0.2;
+        ctx.fillRect(x, y, 2, 2);
+    }
+
+    ctx.globalAlpha = 1;
+
+    drawPlayer();
+    drawLasers();
+    drawTargets();
+
+    if (level === 2 && boss) {
+        drawBoss();
+        drawBossHealth();
+    }
+
+    drawScore();
+
+    if (!gameOver) {
+        updateLasers();
+
+        if (level === 1) {
+            updateTargets();
+        }
+
+        if (level === 2) {
+            updateBoss();
+        }
+
+        checkCollisions();
+    }
+
+    updateParticles();
+    updateDebris();
+
+    drawLevelIntro();
+
+    if (gameOver && !victory) {
+        ctx.textAlign = "center";
+        ctx.font = "bold 26px Arial";
+        ctx.fillStyle = "#ff3333";
+        ctx.fillText("GAME OVER!", W / 2, 185);
+
+        ctx.font = "bold 18px Arial";
+        ctx.fillStyle = "white";
+        ctx.fillText("PRESS SPACE OR SHOOT TO RESTART", W / 2, 225);
+    }
+
+    if (victory) {
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#39ff14";
+        ctx.font = "bold 29px Arial";
+        ctx.fillText("🍕 PIZZA BOSS DESTROYED! 💥", W / 2, 185);
+
+        ctx.fillStyle = "#ffcc00";
+        ctx.font = "bold 22px Arial";
+        ctx.fillText("YOU ARE A PIZZA ZAPPER CHAMPION!", W / 2, 225);
+    }
+
+    ctx.restore();
+
+    requestAnimationFrame(gameLoop);
+}
+
+// START
+
+gameLoop();
+
+</script>
+</body>
+</html>
